@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactieve 3D-Meetkunde: Oppervlakte & Volume</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+        }
+        /* Compacte, strakke schuifregelaars */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            height: 18px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            margin-top: -5px;
+            box-shadow: 0 1px 4px rgba(37, 99, 235, 0.45);
+            transition: transform 0.12s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #e2e8f0;
+            border-radius: 999px;
+        }
+        /* Amber slider voor volume */
+        input[type=range].slider-amber::-webkit-slider-thumb {
+            background: #d97706;
+            box-shadow: 0 1px 4px rgba(217, 119, 6, 0.45);
+        }
+        /* Emerald slider voor oppervlakte */
+        input[type=range].slider-emerald::-webkit-slider-thumb {
+            background: #059669;
+            box-shadow: 0 1px 4px rgba(5, 150, 105, 0.45);
+        }
+        #canvas-container {
+            touch-action: none;
+            cursor: grab;
+            background: radial-gradient(circle at 50% 42%, #f8fafc 0%, #e2e8f0 100%);
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        .dim-label {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col bg-slate-100 text-slate-900">
+
+    <!-- COMPACTE TOPBALK (max 48px hoog) -->
+    <header class="h-12 max-h-[48px] bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 z-20 shadow-2xs">
+        <div class="flex items-center gap-2.5">
+            <div class="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                </svg>
+            </div>
+            <h1 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight">3D-Meetkunde: Oppervlakte & Volume</h1>
+        </div>
+
+        <!-- 3 Vorm-keuzeknoppen -->
+        <nav class="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200/80" role="tablist">
+            <button id="tab-kubus" onclick="selectShape('kubus')" class="px-3.5 py-1 rounded-md text-xs font-bold transition-all bg-white text-blue-600 shadow-2xs">
+                Kubus
+            </button>
+            <button id="tab-balk" onclick="selectShape('balk')" class="px-3.5 py-1 rounded-md text-xs font-bold transition-all text-slate-600 hover:text-slate-900">
+                Balk
+            </button>
+            <button id="tab-cilinder" onclick="selectShape('cilinder')" class="px-3.5 py-1 rounded-md text-xs font-bold transition-all text-slate-600 hover:text-slate-900">
+                Cilinder
+            </button>
+        </nav>
+    </header>
+
+    <!-- HOOFDINDELING: LINKERKOLOM (60%) + RECHTERKOLOM (40%) -->
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden">
+
+        <!-- LINKERKOLOM: 3D CANVAS (60% breedte op desktop) -->
+        <section id="canvas-container" class="w-full md:w-[60%] h-[46%] md:h-full relative overflow-hidden">
+            <!-- Geprojecteerde 3D-maatlabels overlay -->
+            <div id="labels-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+            <!-- Subtiele bedieningshint linksboven -->
+            <div class="absolute top-3 left-3 bg-white/80 backdrop-blur-xs px-2.5 py-1 rounded-lg border border-slate-200/80 text-[11px] font-medium text-slate-600 shadow-2xs pointer-events-none z-10">
+                🖱️ Sleep om te draaien • 🔍 Scroll om te zoomen
+            </div>
+
+            <!-- Kleurlegenda linksonder -->
+            <div class="absolute bottom-3 left-3 bg-white/90 backdrop-blur-xs px-3 py-2 rounded-xl border border-slate-200/90 shadow-xs text-[11px] space-y-1 pointer-events-none z-10">
+                <div class="font-bold text-slate-700 uppercase tracking-wider text-[10px]">Legenda</div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-xs bg-blue-500 inline-block shrink-0"></span>
+                    <span id="legend-base" class="text-slate-700 font-medium">Grond- & bovenvlak</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-xs bg-emerald-500 inline-block shrink-0"></span>
+                    <span id="legend-side" class="text-slate-700 font-medium">Zijvlakken / mantel</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-xs bg-amber-500 inline-block shrink-0"></span>
+                    <span class="text-slate-700 font-medium">Volume (cm³)</span>
+                </div>
+            </div>
+
+            <!-- Reset camera knop rechtsonder -->
+            <button onclick="resetCamera()" class="absolute bottom-3 right-3 bg-white/95 hover:bg-blue-50 text-slate-700 hover:text-blue-600 font-semibold text-xs px-3 py-1.5 rounded-xl border border-slate-200 shadow-xs transition-colors z-10 cursor-pointer">
+                ↺ Reset camera
+            </button>
+        </section>
+
+        <!-- RECHTERKOLOM: COMPACT BEDIENINGSPANEEL (40% breedte op desktop) -->
+        <aside class="w-full md:w-[40%] h-[54%] md:h-full bg-white border-t md:border-t-0 md:border-l border-slate-200 flex flex-col justify-between p-3.5 sm:p-4 overflow-y-auto gap-2.5">
+
+            <!-- 1. MODUS-SCHAKELAAR (2 tabknoppen naast elkaar) -->
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/80 shrink-0">
+                <button id="mode-area" onclick="selectMode('area')" class="py-1.5 px-2 rounded-lg text-xs font-bold transition-all bg-emerald-600 text-white shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span>📐</span> Oppervlakte (Uitslag)
+                </button>
+                <button id="mode-volume" onclick="selectMode('volume')" class="py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span>🧊</span> Volume (Vulling)
+                </button>
+            </div>
+
+            <!-- 2. INTERACTIEVE ACTIE-BEDIENING VOOR GEKOZEN MODUS -->
+            <div id="action-panel" class="rounded-xl border p-3 shrink-0 transition-colors bg-emerald-50/70 border-emerald-200">
+                <!-- Oppervlakte Bediening -->
+                <div id="controls-area" class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <label for="unfold-slider" class="text-xs font-bold text-emerald-950">Openvouwen naar 2D-uitslag</label>
+                        <div class="flex items-center gap-2">
+                            <span id="unfold-pct" class="text-xs font-extrabold text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200">0%</span>
+                            <button id="btn-unfold-anim" onclick="toggleActionAnimation()" class="text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg shadow-2xs transition-colors cursor-pointer">
+                                ▶ Vouw open
+                            </button>
+                        </div>
+                    </div>
+                    <input type="range" id="unfold-slider" min="0" max="100" value="0" class="w-full slider-emerald">
+                </div>
+
+                <!-- Volume Bediening -->
+                <div id="controls-volume" class="hidden space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <label for="fill-slider" class="text-xs font-bold text-amber-950">Vulhoogte / Lagen stapelen</label>
+                        <div class="flex items-center gap-2">
+                            <span id="fill-pct" class="text-xs font-extrabold text-amber-700 bg-white px-2 py-0.5 rounded-md border border-amber-200">100%</span>
+                            <button id="btn-fill-anim" onclick="toggleActionAnimation()" class="text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 rounded-lg shadow-2xs transition-colors cursor-pointer">
+                                ↺ Vul / Leeg
+                            </button>
+                        </div>
+                    </div>
+                    <input type="range" id="fill-slider" min="0" max="100" value="100" class="w-full slider-amber">
+                </div>
+            </div>
+
+            <!-- 3. AFMETINGEN (NUMERIEKE INVULVELDEN) -->
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-3 shrink-0">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center justify-between">
+                    <span>📏 Afmetingen invullen</span>
+                    <span class="text-[10px] font-medium text-slate-400">1 – 15 cm</span>
+                </div>
+                <div id="dimension-inputs" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <!-- Dynamisch gevuld door JS -->
+                </div>
+            </div>
+
+            <!-- 4. LIVE FORMULE- & UITLEGKAART -->
+            <div id="formula-card" class="flex-1 min-h-0 rounded-xl border border-slate-200 bg-white p-3.5 flex flex-col justify-between shadow-2xs overflow-y-auto">
+                <!-- Dynamisch gevuld door JS -->
+            </div>
+
+        </aside>
+    </main>
+
+    <script>
+        /**
+         * APPLICATIE STATE
+         */
+        const state = {
+            shape: 'kubus',     // 'kubus' | 'balk' | 'cilinder'
+            mode: 'area',       // 'area' | 'volume'
+            unfold: 0,          // 0..1
+            fillLevel: 1,       // 0..1
+            animating: false,
+            animDir: 1,
+            dims: {
+                kubus: { z: 3 },
+                balk: { l: 4, b: 3, h: 3 },
+                cilinder: { r: 2, h: 4 }
+            }
+        };
+
+        const COLORS = {
+            base: 0x3b82f6,        // Blauw (Grond- & bovenvlak)
+            side: 0x10b981,        // Groen (Zijvlakken / mantel)
+            volume: 0xf59e0b,      // Oranje/Amber (Volume)
+            volumeDark: 0xb45309,  // Donkeramber voor randen
+            edge: 0x0f172a,        // Strak donker voor ribben
+            dimLine: 0x475569      // Maatlijnen kleur
+        };
+
+        // Three.js objecten
+        let scene, camera, renderer;
+        let shapeGroup, volumeGroup, dimGroup, gridHelper;
+        let activeLabels = []; // Array van { pos: THREE.Vector3, html: string, bg: string }
+
+        // Camera Orbit state
+        let isDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+        let camSpherical = { radius: 14, theta: Math.PI / 4.2, phi: Math.PI / 3.1 };
+        let camTarget = new THREE.Vector3(0, 1.5, 0);
+
+        /**
+         * INITIALISATIE
+         */
+        window.onload = function () {
+            initThree();
+            bindUIEvents();
+            selectShape('kubus');
+            animate();
+        };
+
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.1, 500);
+            updateCamera();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // Studio-belichting
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 0.85);
+            hemiLight.position.set(0, 20, 0);
+            scene.add(hemiLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.55);
+            dirLight1.position.set(10, 18, 12);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0xf1f5f9, 0.35);
+            dirLight2.position.set(-12, 10, -10);
+            scene.add(dirLight2);
+
+            // Extra onderbelichting zodat het grondvlak van onderaf ook helder verlicht is
+            const bottomLight = new THREE.DirectionalLight(0xe0f2fe, 0.45);
+            bottomLight.position.set(0, -15, 4);
+            scene.add(bottomLight);
+
+            // Subtiel, transparant grondraster zodat zicht van onderaf volledig vrij blijft
+            gridHelper = new THREE.GridHelper(24, 24, 0xcbd5e1, 0xe2e8f0);
+            gridHelper.position.y = -0.02;
+            gridHelper.material.transparent = true;
+            gridHelper.material.opacity = 0.25;
+            gridHelper.material.depthWrite = false;
+            scene.add(gridHelper);
+
+            shapeGroup = new THREE.Group();
+            volumeGroup = new THREE.Group();
+            dimGroup = new THREE.Group();
+            scene.add(shapeGroup);
+            scene.add(volumeGroup);
+            scene.add(dimGroup);
+
+            window.addEventListener('resize', onResize);
+        }
+
+        function onResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function updateCamera() {
+            // Volledige 360° verticale rotatie (0 tot PI) zodat je ook recht van onderaf kunt kijken
+            camSpherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, camSpherical.phi));
+            camSpherical.radius = Math.max(5, Math.min(45, camSpherical.radius));
+
+            camera.position.x = camTarget.x + camSpherical.radius * Math.sin(camSpherical.phi) * Math.sin(camSpherical.theta);
+            camera.position.y = camTarget.y + camSpherical.radius * Math.cos(camSpherical.phi);
+            camera.position.z = camTarget.z + camSpherical.radius * Math.sin(camSpherical.phi) * Math.cos(camSpherical.theta);
+            camera.lookAt(camTarget);
+        }
+
+        function resetCamera() {
+            camSpherical = { radius: 14, theta: Math.PI / 4.2, phi: Math.PI / 3.1 };
+            camTarget.set(0, 1.5, 0);
+            updateCamera();
+        }
+
+        /**
+         * GEBRUIKERSINTERACTIE (ORBIT + SLIDERS)
+         */
+        function bindUIEvents() {
+            const container = document.getElementById('canvas-container');
+
+            // Muis Orbit
+            container.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                prevMouse = { x: e.clientX, y: e.clientY };
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                const dx = e.clientX - prevMouse.x;
+                const dy = e.clientY - prevMouse.y;
+                camSpherical.theta -= dx * 0.008;
+                camSpherical.phi -= dy * 0.008;
+                updateCamera();
+                prevMouse = { x: e.clientX, y: e.clientY };
+            });
+            window.addEventListener('mouseup', () => isDragging = false);
+
+            // Zoom
+            container.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                camSpherical.radius += e.deltaY * 0.012;
+                updateCamera();
+            }, { passive: false });
+
+            // Touch Orbit
+            container.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    isDragging = true;
+                    prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                }
+            }, { passive: true });
+            container.addEventListener('touchmove', (e) => {
+                if (!isDragging || e.touches.length !== 1) return;
+                const dx = e.touches[0].clientX - prevMouse.x;
+                const dy = e.touches[0].clientY - prevMouse.y;
+                camSpherical.theta -= dx * 0.008;
+                camSpherical.phi -= dy * 0.008;
+                updateCamera();
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }, { passive: true });
+            container.addEventListener('touchend', () => isDragging = false);
+
+            // Openvouwen slider
+            document.getElementById('unfold-slider').addEventListener('input', (e) => {
+                stopAnimation();
+                state.unfold = parseFloat(e.target.value) / 100;
+                updateActionSlidersUI();
+                rebuild3D();
+                updateFormulaCard();
+            });
+
+            // Volume vulling slider
+            document.getElementById('fill-slider').addEventListener('input', (e) => {
+                stopAnimation();
+                state.fillLevel = parseFloat(e.target.value) / 100;
+                updateActionSlidersUI();
+                rebuild3D();
+                updateFormulaCard();
+            });
+        }
+
+        function stopAnimation() {
+            state.animating = false;
+            updateAnimButtons();
+        }
+
+        function toggleActionAnimation() {
+            state.animating = !state.animating;
+            if (state.animating) {
+                if (state.mode === 'area') {
+                    state.animDir = state.unfold >= 0.99 ? -1 : 1;
+                } else {
+                    state.animDir = state.fillLevel >= 0.99 ? -1 : 1;
+                }
+            }
+            updateAnimButtons();
+        }
+
+        function updateAnimButtons() {
+            const btnArea = document.getElementById('btn-unfold-anim');
+            const btnVol = document.getElementById('btn-fill-anim');
+
+            if (state.animating && state.mode === 'area') {
+                btnArea.textContent = '⏸ Pauze';
+            } else {
+                btnArea.textContent = state.unfold >= 0.99 ? '◀ Vouw dicht' : '▶ Vouw open';
+            }
+
+            if (state.animating && state.mode === 'volume') {
+                btnVol.textContent = '⏸ Pauze';
+            } else {
+                btnVol.textContent = state.fillLevel >= 0.99 ? '▼ Maak leeg' : '▲ Vul volledig';
+            }
+        }
+
+        function updateActionSlidersUI() {
+            const uPct = Math.round(state.unfold * 100);
+            document.getElementById('unfold-slider').value = uPct;
+            document.getElementById('unfold-pct').textContent = `${uPct}%`;
+
+            const fPct = Math.round(state.fillLevel * 100);
+            document.getElementById('fill-slider').value = fPct;
+            document.getElementById('fill-pct').textContent = `${fPct}%`;
+
+            updateAnimButtons();
+        }
+
+        /**
+         * VORM & MODUS SELECTIE
+         */
+        function selectShape(shape) {
+            state.shape = shape;
+            stopAnimation();
+
+            ['kubus', 'balk', 'cilinder'].forEach(s => {
+                const btn = document.getElementById(`tab-${s}`);
+                if (s === shape) {
+                    btn.className = 'px-3.5 py-1 rounded-md text-xs font-bold transition-all bg-white text-blue-600 shadow-2xs';
+                } else {
+                    btn.className = 'px-3.5 py-1 rounded-md text-xs font-bold transition-all text-slate-600 hover:text-slate-900 cursor-pointer';
+                }
+            });
+
+            // Legenda aanpassen
+            if (shape === 'cilinder') {
+                document.getElementById('legend-base').textContent = 'Grond- & bovencirkel (2×)';
+                document.getElementById('legend-side').textContent = 'Cilindermantel (rechthoek)';
+            } else {
+                document.getElementById('legend-base').textContent = 'Grond- & bovenvlak (2×)';
+                document.getElementById('legend-side').textContent = 'Zijvlakken (4×)';
+            }
+
+            renderDimensionInputs();
+            updateFormulaCard();
+            rebuild3D();
+        }
+
+        function selectMode(mode) {
+            state.mode = mode;
+            stopAnimation();
+
+            const btnArea = document.getElementById('mode-area');
+            const btnVol = document.getElementById('mode-volume');
+            const panel = document.getElementById('action-panel');
+            const ctrlArea = document.getElementById('controls-area');
+            const ctrlVol = document.getElementById('controls-volume');
+
+            if (mode === 'area') {
+                btnArea.className = 'py-1.5 px-2 rounded-lg text-xs font-bold transition-all bg-emerald-600 text-white shadow-xs flex items-center justify-center gap-1.5';
+                btnVol.className = 'py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer';
+                panel.className = 'rounded-xl border p-3 shrink-0 transition-colors bg-emerald-50/70 border-emerald-200';
+                ctrlArea.classList.remove('hidden');
+                ctrlVol.classList.add('hidden');
+            } else {
+                btnVol.className = 'py-1.5 px-2 rounded-lg text-xs font-bold transition-all bg-amber-500 text-white shadow-xs flex items-center justify-center gap-1.5';
+                btnArea.className = 'py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer';
+                panel.className = 'rounded-xl border p-3 shrink-0 transition-colors bg-amber-50/70 border-amber-200';
+                ctrlVol.classList.remove('hidden');
+                ctrlArea.classList.add('hidden');
+            }
+
+            updateActionSlidersUI();
+            updateFormulaCard();
+            rebuild3D();
+        }
+
+        /**
+         * COMPACTE NUMERIEKE INVULVELDEN VOOR AFMETINGEN
+         */
+        function renderDimensionInputs() {
+            const container = document.getElementById('dimension-inputs');
+            container.innerHTML = '';
+
+            const defs = {
+                kubus: [
+                    { key: 'z', name: 'Zijde (z)' }
+                ],
+                balk: [
+                    { key: 'l', name: 'Lengte (l)' },
+                    { key: 'b', name: 'Breedte (b)' },
+                    { key: 'h', name: 'Hoogte (h)' }
+                ],
+                cilinder: [
+                    { key: 'r', name: 'Straal (r)' },
+                    { key: 'h', name: 'Hoogte (h)' }
+                ]
+            };
+
+            const fields = defs[state.shape];
+            container.className = fields.length === 1
+                ? 'grid grid-cols-1 gap-2'
+                : fields.length === 2
+                    ? 'grid grid-cols-2 gap-2'
+                    : 'grid grid-cols-3 gap-2';
+
+            fields.forEach(d => {
+                const val = state.dims[state.shape][d.key];
+                const cell = document.createElement('div');
+                cell.className = 'flex flex-col gap-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-2xs focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all';
+                cell.innerHTML = `
+                    <label for="dim-${d.key}" class="text-[11px] font-semibold text-slate-600 truncate">${d.name}</label>
+                    <div class="flex items-center justify-between gap-1">
+                        <input
+                            type="number"
+                            id="dim-${d.key}"
+                            min="0.5"
+                            max="15"
+                            step="0.5"
+                            value="${val}"
+                            class="w-full text-sm font-bold text-blue-600 bg-transparent focus:outline-none"
+                        >
+                        <span class="text-xs font-semibold text-slate-400 shrink-0">cm</span>
+                    </div>
+                `;
+                container.appendChild(cell);
+
+                const inputEl = cell.querySelector(`#dim-${d.key}`);
+
+                const applyValue = (clampStrict) => {
+                    const raw = parseFloat(inputEl.value.replace(',', '.'));
+                    if (isNaN(raw)) {
+                        if (clampStrict) {
+                            inputEl.value = state.dims[state.shape][d.key];
+                        }
+                        return;
+                    }
+                    const clamped = Math.max(0.5, Math.min(15, raw));
+                    if (clampStrict || raw > 15) {
+                        inputEl.value = clamped;
+                    }
+                    state.dims[state.shape][d.key] = clamped;
+                    updateFormulaCard();
+                    rebuild3D();
+                };
+
+                inputEl.addEventListener('input', () => applyValue(false));
+                inputEl.addEventListener('change', () => applyValue(true));
+            });
+        }
+
+        /**
+         * LIVE FORMULE- & UITLEGKAART
+         */
+        function updateFormulaCard() {
+            const card = document.getElementById('formula-card');
+            const fmt = (n) => Number.isInteger(n) ? n.toString() : n.toFixed(2).replace('.', ',');
+
+            if (state.mode === 'area') {
+                // OPPERVLAKTE MODUS
+                if (state.shape === 'kubus') {
+                    const z = state.dims.kubus.z;
+                    const single = z * z;
+                    const baseTwo = 2 * single;
+                    const sideFour = 4 * single;
+                    const total = 6 * single;
+
+                    card.innerHTML = `
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span class="text-xs font-extrabold text-slate-800">📐 Oppervlakte Kubus</span>
+                                <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md">A = 6 × z²</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                De 2D-uitslag bestaat uit <strong>6 gelijke vierkanten</strong> van ${fmt(z)} × ${fmt(z)} cm (${fmt(single)} cm² elk).
+                            </p>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-blue-900 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-blue-500"></span>Grond- & bovenvlak (2×)</span>
+                                    <span class="font-bold text-blue-700">2 × ${fmt(single)} = ${fmt(baseTwo)} cm²</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-emerald-50/80 border border-emerald-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-emerald-900 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-500"></span>Zijvlakken (4×)</span>
+                                    <span class="font-bold text-emerald-700">4 × ${fmt(single)} = ${fmt(sideFour)} cm²</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-600">Totale Oppervlakte (A):</span>
+                            <span class="text-lg font-extrabold text-emerald-600">${fmt(total)} cm²</span>
+                        </div>
+                    `;
+                } else if (state.shape === 'balk') {
+                    const { l, b, h } = state.dims.balk;
+                    const baseTwo = 2 * (l * b);
+                    const sideFour = 2 * (l * h) + 2 * (b * h);
+                    const total = baseTwo + sideFour;
+
+                    card.innerHTML = `
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span class="text-xs font-extrabold text-slate-800">📐 Oppervlakte Balk</span>
+                                <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md">A = 2(lb + lh + bh)</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                De uitslag toont <strong>3 paren rechthoeken</strong>: onder/boven, voor/achter en links/rechts.
+                            </p>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-blue-900 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-blue-500"></span>Grond- & bovenvlak</span>
+                                    <span class="font-bold text-blue-700">2×(${fmt(l)}×${fmt(b)}) = ${fmt(baseTwo)} cm²</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-emerald-50/80 border border-emerald-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-emerald-900 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-500"></span>4 Zijvlakken</span>
+                                    <span class="font-bold text-emerald-700">2×(${fmt(l)}×${fmt(h)}) + 2×(${fmt(b)}×${fmt(h)}) = ${fmt(sideFour)} cm²</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-600">Totale Oppervlakte (A):</span>
+                            <span class="text-lg font-extrabold text-emerald-600">${fmt(total)} cm²</span>
+                        </div>
+                    `;
+                } else {
+                    const { r, h } = state.dims.cilinder;
+                    const twoCircles = 2 * Math.PI * r * r;
+                    const circumference = 2 * Math.PI * r;
+                    const mantle = circumference * h;
+                    const total = twoCircles + mantle;
+
+                    card.innerHTML = `
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span class="text-xs font-extrabold text-slate-800">📐 Oppervlakte Cilinder</span>
+                                <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md">A = 2πr² + 2πrh</span>
+                            </div>
+                            <p class="text-[11px] text-slate-600 leading-snug">
+                                De mantel rolt uit tot een <strong>rechthoek</strong> met breedte = omtrek cirkel (<strong>2πr = ${fmt(circumference)} cm</strong>) en hoogte <strong>h = ${fmt(h)} cm</strong>!
+                            </p>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-blue-900 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-blue-500"></span>2 Cirkels (2 × πr²)</span>
+                                    <span class="font-bold text-blue-700">${fmt(twoCircles)} cm²</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-emerald-50/80 border border-emerald-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-emerald-900 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-500"></span>Mantel (2πr × h)</span>
+                                    <span class="font-bold text-emerald-700">${fmt(circumference)} × ${fmt(h)} = ${fmt(mantle)} cm²</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-600">Totale Oppervlakte (A):</span>
+                            <span class="text-lg font-extrabold text-emerald-600">${fmt(total)} cm²</span>
+                        </div>
+                    `;
+                }
+            } else {
+                // VOLUME MODUS
+                if (state.shape === 'kubus') {
+                    const z = state.dims.kubus.z;
+                    const g = z * z;
+                    const fullVol = g * z;
+                    const curH = z * state.fillLevel;
+                    const curVol = g * curH;
+
+                    card.innerHTML = `
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span class="text-xs font-extrabold text-slate-800">🧊 Volume Kubus</span>
+                                <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md">V = G × h = z³</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                Op het grondvlak passen <strong>${fmt(g)} blokjes</strong> van 1 cm³. We stapelen <strong>${fmt(z)} lagen</strong> op elkaar.
+                            </p>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-blue-900">Grondvlak (G = z²)</span>
+                                    <span class="font-bold text-blue-700">${fmt(z)} × ${fmt(z)} = ${fmt(g)} cm²</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-amber-50/80 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-amber-950">Gevuld (${fmt(curH)} / ${fmt(z)} cm)</span>
+                                    <span class="font-bold text-amber-700">${fmt(g)} × ${fmt(curH)} = ${fmt(curVol)} cm³</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-600">Volledig Volume (V):</span>
+                            <span class="text-lg font-extrabold text-amber-600">${fmt(fullVol)} cm³</span>
+                        </div>
+                    `;
+                } else if (state.shape === 'balk') {
+                    const { l, b, h } = state.dims.balk;
+                    const g = l * b;
+                    const fullVol = g * h;
+                    const curH = h * state.fillLevel;
+                    const curVol = g * curH;
+
+                    card.innerHTML = `
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span class="text-xs font-extrabold text-slate-800">🧊 Volume Balk</span>
+                                <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md">V = G × h = l × b × h</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                Eén laag op het grondvlak bevat <strong>${fmt(l)} × ${fmt(b)} = ${fmt(g)} cm³</strong>. Vermenigvuldig met hoogte <strong>h</strong>.
+                            </p>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-blue-900">Grondvlak (G = l × b)</span>
+                                    <span class="font-bold text-blue-700">${fmt(l)} × ${fmt(b)} = ${fmt(g)} cm²</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-amber-50/80 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-amber-950">Gevuld (${fmt(curH)} / ${fmt(h)} cm)</span>
+                                    <span class="font-bold text-amber-700">${fmt(g)} × ${fmt(curH)} = ${fmt(curVol)} cm³</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-600">Volledig Volume (V):</span>
+                            <span class="text-lg font-extrabold text-amber-600">${fmt(fullVol)} cm³</span>
+                        </div>
+                    `;
+                } else {
+                    const { r, h } = state.dims.cilinder;
+                    const g = Math.PI * r * r;
+                    const fullVol = g * h;
+                    const curH = h * state.fillLevel;
+                    const curVol = g * curH;
+
+                    card.innerHTML = `
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span class="text-xs font-extrabold text-slate-800">🧊 Volume Cilinder</span>
+                                <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md">V = G × h = πr² × h</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                Net als bij een balk: vermenigvuldig de oppervlakte van het grondvlak (<strong>πr²</strong>) met de hoogte (<strong>h</strong>).
+                            </p>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center bg-blue-50/80 border border-blue-100 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-blue-900">Grondcirkel (G = π × ${fmt(r)}²)</span>
+                                    <span class="font-bold text-blue-700">${fmt(g)} cm²</span>
+                                </div>
+                                <div class="flex justify-between items-center bg-amber-50/80 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                                    <span class="font-semibold text-amber-950">Gevuld (${fmt(curH)} / ${fmt(h)} cm)</span>
+                                    <span class="font-bold text-amber-700">${fmt(g)} × ${fmt(curH)} = ${fmt(curVol)} cm³</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-600">Volledig Volume (V):</span>
+                            <span class="text-lg font-extrabold text-amber-600">${fmt(fullVol)} cm³</span>
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        /**
+         * 3D GEOMETRIE OPBOUWEN (WISKUNDIG EXACT)
+         */
+        function clearGroup(group) {
+            while (group.children.length > 0) {
+                const obj = group.children[0];
+                if (obj.geometry) obj.geometry.dispose();
+                if (obj.material) {
+                    if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+                    else obj.material.dispose();
+                }
+                group.remove(obj);
+            }
+        }
+
+        function rebuild3D() {
+            clearGroup(shapeGroup);
+            clearGroup(volumeGroup);
+            clearGroup(dimGroup);
+            activeLabels = [];
+
+            if (state.shape === 'kubus' || state.shape === 'balk') {
+                const L = state.shape === 'kubus' ? state.dims.kubus.z : state.dims.balk.l;
+                const B = state.shape === 'kubus' ? state.dims.kubus.z : state.dims.balk.b;
+                const H = state.shape === 'kubus' ? state.dims.kubus.z : state.dims.balk.h;
+
+                if (state.mode === 'area') {
+                    buildBoxNet(L, B, H, state.unfold);
+                } else {
+                    buildBoxVolume(L, B, H, state.fillLevel);
+                }
+                buildBoxDimensions(L, B, H);
+            } else {
+                const { r, h } = state.dims.cilinder;
+                if (state.mode === 'area') {
+                    buildCylinderNet(r, h, state.unfold);
+                } else {
+                    buildCylinderVolume(r, h, state.fillLevel);
+                }
+                buildCylinderDimensions(r, h);
+            }
+
+            syncLabelDOM();
+        }
+
+        /**
+         * 1. KUBUS & BALK: EXACTE HIERARCHISCHE SCHARNIEREN (PIVOTS)
+         */
+        function makePlate(w, h, colorHex, opacity = 0.92) {
+            const group = new THREE.Group();
+            const geom = new THREE.PlaneGeometry(w, h);
+            const mat = new THREE.MeshStandardMaterial({
+                color: colorHex,
+                side: THREE.DoubleSide,
+                roughness: 0.4,
+                metalness: 0.05,
+                transparent: opacity < 1,
+                opacity: opacity
+            });
+            const mesh = new THREE.Mesh(geom, mat);
+            group.add(mesh);
+
+            const edges = new THREE.EdgesGeometry(geom);
+            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: COLORS.edge }));
+            group.add(line);
+            return group;
+        }
+
+        function buildBoxNet(L, B, H, u) {
+            // Grondvlak plat op y = 0, gecentreerd op (0, 0, 0), breedte L (X), diepte B (Z)
+            const base = makePlate(L, B, COLORS.base);
+            base.rotation.x = -Math.PI / 2;
+            base.position.set(0, 0.002, 0);
+            shapeGroup.add(base);
+
+            // Voorwand (breedte L, hoogte H): pivot op (0, 0, +B/2)
+            // Bij u = 0 rechtop (rot.x = 0), bij u = 1 plat naar voren op y = 0 (rot.x = +PI/2)
+            const frontPivot = new THREE.Group();
+            frontPivot.position.set(0, 0.002, B / 2);
+            frontPivot.rotation.x = u * (Math.PI / 2);
+            const frontPlate = makePlate(L, H, COLORS.side);
+            frontPlate.position.set(0, H / 2, 0);
+            frontPivot.add(frontPlate);
+            shapeGroup.add(frontPivot);
+
+            // Achterwand (breedte L, hoogte H): pivot op (0, 0, -B/2)
+            // Bij u = 0 rechtop (rot.x = 0), bij u = 1 plat naar achteren op y = 0 (rot.x = -PI/2)
+            const backPivot = new THREE.Group();
+            backPivot.position.set(0, 0.002, -B / 2);
+            backPivot.rotation.x = -u * (Math.PI / 2);
+            const backPlate = makePlate(L, H, COLORS.side);
+            backPlate.position.set(0, H / 2, 0);
+            backPivot.add(backPlate);
+
+            // Bovenvlak (breedte L, diepte B): child pivot bovenop de achterwand op (0, H, 0)
+            // Bij u = 0 horizontaal over doos heen (rot.x = 0), bij u = 1 in het verlengde van achterwand (rot.x = -PI/2)
+            const topPivot = new THREE.Group();
+            topPivot.position.set(0, H, 0);
+            topPivot.rotation.x = -u * (Math.PI / 2);
+            const topPlate = makePlate(L, B, COLORS.base);
+            topPlate.rotation.x = -Math.PI / 2;
+            topPlate.position.set(0, 0, B / 2);
+            topPivot.add(topPlate);
+            backPivot.add(topPivot);
+
+            shapeGroup.add(backPivot);
+
+            // Rechterwand (breedte B langs Z, hoogte H langs Y): pivot op (+L/2, 0, 0)
+            // Bij u = 0 rechtop (rot.z = 0), bij u = 1 plat naar rechts (rot.z = -PI/2)
+            const rightPivot = new THREE.Group();
+            rightPivot.position.set(L / 2, 0.002, 0);
+            rightPivot.rotation.z = -u * (Math.PI / 2);
+            const rightPlate = makePlate(B, H, COLORS.side);
+            rightPlate.rotation.y = Math.PI / 2;
+            rightPlate.position.set(0, H / 2, 0);
+            rightPivot.add(rightPlate);
+            shapeGroup.add(rightPivot);
+
+            // Linkerwand (breedte B langs Z, hoogte H langs Y): pivot op (-L/2, 0, 0)
+            // Bij u = 0 rechtop (rot.z = 0), bij u = 1 plat naar links (rot.z = +PI/2)
+            const leftPivot = new THREE.Group();
+            leftPivot.position.set(-L / 2, 0.002, 0);
+            leftPivot.rotation.z = u * (Math.PI / 2);
+            const leftPlate = makePlate(B, H, COLORS.side);
+            leftPlate.rotation.y = Math.PI / 2;
+            leftPlate.position.set(0, H / 2, 0);
+            leftPivot.add(leftPlate);
+            shapeGroup.add(leftPivot);
+        }
+
+        function buildBoxVolume(L, B, H, fill) {
+            // Transparant omhulsel met strakke ribben
+            const shellGeom = new THREE.BoxGeometry(L, H, B);
+            const shellMat = new THREE.MeshStandardMaterial({
+                color: 0x94a3b8,
+                transparent: true,
+                opacity: 0.14,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const shellMesh = new THREE.Mesh(shellGeom, shellMat);
+            shellMesh.position.set(0, H / 2, 0);
+            shapeGroup.add(shellMesh);
+
+            const shellEdges = new THREE.LineSegments(
+                new THREE.EdgesGeometry(shellGeom),
+                new THREE.LineBasicMaterial({ color: COLORS.edge })
+            );
+            shellEdges.position.set(0, H / 2, 0);
+            shapeGroup.add(shellEdges);
+
+            // Grondvlak accent (blauw) zodat G zichtbaar blijft
+            const basePlate = makePlate(L, B, COLORS.base, 0.45);
+            basePlate.rotation.x = -Math.PI / 2;
+            basePlate.position.set(0, 0.003, 0);
+            shapeGroup.add(basePlate);
+
+            // Eenheidskubussen (1x1x1 cm³) stapelen van y = 0 tot y = fill * H
+            const fillH = fill * H;
+            if (fillH <= 0.01) return;
+
+            const cubeMat = new THREE.MeshStandardMaterial({
+                color: COLORS.volume,
+                roughness: 0.35,
+                metalness: 0.08
+            });
+            const cubeEdgeMat = new THREE.LineBasicMaterial({ color: COLORS.volumeDark });
+
+            const nx = Math.ceil(L);
+            const nz = Math.ceil(B);
+            const ny = Math.ceil(fillH);
+
+            for (let iy = 0; iy < ny; iy++) {
+                const remY = fillH - iy;
+                if (remY <= 0.005) break;
+                const uH = Math.min(1, remY);
+
+                for (let ix = 0; ix < nx; ix++) {
+                    const uW = Math.min(1, L - ix);
+                    for (let iz = 0; iz < nz; iz++) {
+                        const uD = Math.min(1, B - iz);
+
+                        // Subtiele voeg (0.95) zodat elke 1 cm³ kubus goed telbaar is
+                        const g = new THREE.BoxGeometry(uW * 0.95, uH * 0.95, uD * 0.95);
+                        const m = new THREE.Mesh(g, cubeMat);
+                        const px = -L / 2 + ix + uW / 2;
+                        const py = iy + uH / 2;
+                        const pz = -B / 2 + iz + uD / 2;
+                        m.position.set(px, py, pz);
+                        volumeGroup.add(m);
+
+                        const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), cubeEdgeMat);
+                        e.position.set(px, py, pz);
+                        volumeGroup.add(e);
+                    }
+                }
+            }
+        }
+
+        /**
+         * 2. CILINDER: WISKUNDIG EXACTE UITROLLENDE MANTEL & SCHARNIERENDE CIRKELS
+         */
+        function buildCylinderNet(r, h, u) {
+            const baseMat = new THREE.MeshStandardMaterial({
+                color: COLORS.base,
+                side: THREE.DoubleSide,
+                roughness: 0.4,
+                metalness: 0.05
+            });
+            const sideMat = new THREE.MeshStandardMaterial({
+                color: COLORS.side,
+                side: THREE.DoubleSide,
+                roughness: 0.4,
+                metalness: 0.05
+            });
+            const edgeMat = new THREE.LineBasicMaterial({ color: COLORS.edge });
+
+            // 1. MANTEL: rolt zich vloeiend en zonder deling-door-nul uit rond x = 0, z = -r
+            const C = 2 * Math.PI * r;
+            const phi = (1 - u) * Math.PI; // Halve openingshoek: PI bij u=0, 0 bij u=1
+            const segments = 72;
+
+            const vertices = [];
+            const normals = [];
+            const indices = [];
+
+            const bottomRim = [];
+            const topRim = [];
+
+            for (let i = 0; i <= segments; i++) {
+                const t = (i / segments) - 0.5; // -0.5 tot +0.5
+                let x, z, alpha;
+
+                if (phi > 1e-4) {
+                    const R = (C / 2) / phi;
+                    alpha = 2 * t * phi;
+                    x = R * Math.sin(alpha);
+                    z = -r + R * (1 - Math.cos(alpha));
+                } else {
+                    // Exacte Taylor-limiet voor phi -> 0 (u = 1): voorkomt NaN/deling door 0
+                    alpha = 0;
+                    x = t * C;
+                    z = -r;
+                }
+
+                // Analytische buitenwaartse normaal (bij u=1 wijst deze naar +Z richting de camera)
+                const nx = Math.sin(alpha);
+                const nz = Math.cos(alpha);
+
+                // Onderste en bovenste hoekpunt voor kolom i
+                vertices.push(x, 0, z);
+                normals.push(nx, 0, nz);
+
+                vertices.push(x, h, z);
+                normals.push(nx, 0, nz);
+
+                bottomRim.push(new THREE.Vector3(x, 0, z));
+                topRim.push(new THREE.Vector3(x, h, z));
+
+                if (i < segments) {
+                    const a = i * 2;
+                    const b = a + 1;
+                    const c = a + 2;
+                    const d = a + 3;
+                    indices.push(a, b, c);
+                    indices.push(b, d, c);
+                }
+            }
+
+            const mantleGeom = new THREE.BufferGeometry();
+            mantleGeom.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            mantleGeom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+            mantleGeom.setIndex(indices);
+            mantleGeom.computeBoundingSphere();
+
+            const mantleMesh = new THREE.Mesh(mantleGeom, sideMat);
+            mantleMesh.frustumCulled = false;
+            shapeGroup.add(mantleMesh);
+
+            // Strakke omlijning van de mantel (bovenrand, onderrand en zijranden bij openvouwen)
+            shapeGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(bottomRim), edgeMat));
+            shapeGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(topRim), edgeMat));
+
+            if (u > 0.002) {
+                shapeGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bottomRim[0], topRim[0]]), edgeMat));
+                shapeGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bottomRim[segments], topRim[segments]]), edgeMat));
+            }
+
+            // 2. GRONDVLAK (Cirkel): scharniert rond de onderrand van de uitgerolde mantel (0, 0, -r)
+            const circleGeom = new THREE.CircleGeometry(r, 56);
+            const circleEdgeGeom = new THREE.EdgesGeometry(circleGeom);
+
+            const bottomPivot = new THREE.Group();
+            bottomPivot.position.set(0, 0.002, -r);
+            bottomPivot.rotation.x = u * (Math.PI / 2);
+
+            const bottomCircle = new THREE.Mesh(circleGeom, baseMat);
+            bottomCircle.rotation.x = -Math.PI / 2;
+            bottomCircle.position.set(0, 0, r);
+            bottomPivot.add(bottomCircle);
+
+            const bottomCircleEdge = new THREE.LineSegments(circleEdgeGeom, edgeMat);
+            bottomCircleEdge.rotation.x = -Math.PI / 2;
+            bottomCircleEdge.position.set(0, 0, r);
+            bottomPivot.add(bottomCircleEdge);
+
+            shapeGroup.add(bottomPivot);
+
+            // 3. BOVENVLAK (Cirkel): scharniert rond de bovenrand van de uitgerolde mantel (0, h, -r)
+            const topPivot = new THREE.Group();
+            topPivot.position.set(0, h, -r);
+            topPivot.rotation.x = -u * (Math.PI / 2);
+
+            const topCircle = new THREE.Mesh(circleGeom, baseMat);
+            topCircle.rotation.x = -Math.PI / 2;
+            topCircle.position.set(0, 0, r);
+            topPivot.add(topCircle);
+
+            const topCircleEdge = new THREE.LineSegments(circleEdgeGeom, edgeMat);
+            topCircleEdge.rotation.x = -Math.PI / 2;
+            topCircleEdge.position.set(0, 0, r);
+            topPivot.add(topCircleEdge);
+
+            shapeGroup.add(topPivot);
+        }
+
+        function buildCylinderVolume(r, h, fill) {
+            // Transparante cilinder-omhulling
+            const shellGeom = new THREE.CylinderGeometry(r, r, h, 48, 1, true);
+            const shellMat = new THREE.MeshStandardMaterial({
+                color: 0x94a3b8,
+                transparent: true,
+                opacity: 0.16,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const shellMesh = new THREE.Mesh(shellGeom, shellMat);
+            shellMesh.position.set(0, h / 2, 0);
+            shapeGroup.add(shellMesh);
+
+            // Boven- en onderrand cirkels
+            const ringGeom = new THREE.EdgesGeometry(new THREE.CircleGeometry(r, 48));
+            const edgeMat = new THREE.LineBasicMaterial({ color: COLORS.edge });
+
+            const botRing = new THREE.LineSegments(ringGeom, edgeMat);
+            botRing.rotation.x = -Math.PI / 2;
+            botRing.position.set(0, 0.002, 0);
+            shapeGroup.add(botRing);
+
+            const topRing = new THREE.LineSegments(ringGeom, edgeMat);
+            topRing.rotation.x = -Math.PI / 2;
+            topRing.position.set(0, h, 0);
+            shapeGroup.add(topRing);
+
+            // Blauw grondvlak accent
+            const baseDisc = new THREE.Mesh(
+                new THREE.CircleGeometry(r, 48),
+                new THREE.MeshStandardMaterial({ color: COLORS.base, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+            );
+            baseDisc.rotation.x = -Math.PI / 2;
+            baseDisc.position.set(0, 0.003, 0);
+            shapeGroup.add(baseDisc);
+
+            // Gestapelde cilinder-schijven van 1 cm hoogte + vloeiende toplaag
+            const fillH = fill * h;
+            if (fillH <= 0.01) return;
+
+            const discMat = new THREE.MeshStandardMaterial({
+                color: COLORS.volume,
+                roughness: 0.35,
+                metalness: 0.08
+            });
+            const discEdgeMat = new THREE.LineBasicMaterial({ color: COLORS.volumeDark });
+
+            const ny = Math.ceil(fillH);
+            for (let iy = 0; iy < ny; iy++) {
+                const remY = fillH - iy;
+                if (remY <= 0.005) break;
+                const layerH = Math.min(1, remY);
+
+                const g = new THREE.CylinderGeometry(r * 0.985, r * 0.985, layerH * 0.96, 48);
+                const m = new THREE.Mesh(g, discMat);
+                const py = iy + layerH / 2;
+                m.position.set(0, py, 0);
+                volumeGroup.add(m);
+
+                // Randen van de schijf
+                const layerRing = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.CircleGeometry(r * 0.985, 48)), discEdgeMat);
+                layerRing.rotation.x = -Math.PI / 2;
+                layerRing.position.set(0, iy + layerH * 0.98, 0);
+                volumeGroup.add(layerRing);
+            }
+        }
+
+        /**
+         * 3. MAATLIJNEN & GEPROJECTEERDE 3D->2D LABELS
+         */
+        function addDimLine(p1, p2, labelText, colorClass = 'bg-slate-800 text-white') {
+            const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+            const mat = new THREE.LineBasicMaterial({ color: COLORS.dimLine });
+            dimGroup.add(new THREE.Line(geom, mat));
+
+            // Kleine eindstreepjes (ticks)
+            const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+            activeLabels.push({ pos: mid, text: labelText, style: colorClass });
+        }
+
+        function buildBoxDimensions(L, B, H) {
+            const fmt = (n) => Number.isInteger(n) ? n : n.toFixed(1).replace('.', ',');
+            const isCube = state.shape === 'kubus';
+            const u = state.mode === 'area' ? state.unfold : 0;
+
+            if (u < 0.25) {
+                // Gesloten 3D-vorm maatlijnen
+                const offset = 0.35;
+                // Lengte (L of z) vooraan
+                addDimLine(
+                    new THREE.Vector3(-L / 2, 0.02, B / 2 + offset),
+                    new THREE.Vector3(L / 2, 0.02, B / 2 + offset),
+                    isCube ? `z = ${fmt(L)} cm` : `l = ${fmt(L)} cm`,
+                    'bg-blue-600 text-white'
+                );
+                // Breedte (B of z) rechts
+                addDimLine(
+                    new THREE.Vector3(L / 2 + offset, 0.02, -B / 2),
+                    new THREE.Vector3(L / 2 + offset, 0.02, B / 2),
+                    isCube ? `z = ${fmt(B)} cm` : `b = ${fmt(B)} cm`,
+                    'bg-blue-600 text-white'
+                );
+                // Hoogte (H of z) rechtsvoor verticaal
+                addDimLine(
+                    new THREE.Vector3(L / 2 + offset, 0, B / 2 + offset),
+                    new THREE.Vector3(L / 2 + offset, H, B / 2 + offset),
+                    isCube ? `z = ${fmt(H)} cm` : `h = ${fmt(H)} cm`,
+                    'bg-emerald-600 text-white'
+                );
+            } else if (u > 0.85) {
+                // Opengevouwen 2D-uitslag maatlijnen
+                addDimLine(
+                    new THREE.Vector3(-L / 2, 0.05, B / 2 + H + 0.3),
+                    new THREE.Vector3(L / 2, 0.05, B / 2 + H + 0.3),
+                    isCube ? `z = ${fmt(L)} cm` : `l = ${fmt(L)} cm`,
+                    'bg-blue-600 text-white'
+                );
+                addDimLine(
+                    new THREE.Vector3(L / 2 + H + 0.3, 0.05, -B / 2),
+                    new THREE.Vector3(L / 2 + H + 0.3, 0.05, B / 2),
+                    isCube ? `z = ${fmt(B)} cm` : `b = ${fmt(B)} cm`,
+                    'bg-blue-600 text-white'
+                );
+            }
+        }
+
+        function buildCylinderDimensions(r, h) {
+            const fmt = (n) => Number.isInteger(n) ? n : n.toFixed(1).replace('.', ',');
+            const u = state.mode === 'area' ? state.unfold : 0;
+
+            if (u < 0.25) {
+                // Straal r op het bovenvlak
+                addDimLine(
+                    new THREE.Vector3(0, h + 0.03, 0),
+                    new THREE.Vector3(r, h + 0.03, 0),
+                    `r = ${fmt(r)} cm`,
+                    'bg-blue-600 text-white'
+                );
+                // Hoogte h aan de rechterkant
+                addDimLine(
+                    new THREE.Vector3(r + 0.35, 0, 0),
+                    new THREE.Vector3(r + 0.35, h, 0),
+                    `h = ${fmt(h)} cm`,
+                    'bg-emerald-600 text-white'
+                );
+            } else if (u > 0.85) {
+                // Uitgerolde rechthoek breedte = 2 * pi * r
+                const halfW = Math.PI * r;
+                const circ = 2 * Math.PI * r;
+                addDimLine(
+                    new THREE.Vector3(-halfW, 0.15, -r + 0.25),
+                    new THREE.Vector3(halfW, 0.15, -r + 0.25),
+                    `Breedte = 2πr ≈ ${circ.toFixed(2).replace('.', ',')} cm`,
+                    'bg-emerald-600 text-white'
+                );
+                // Hoogte h van de uitgerolde rechthoek
+                addDimLine(
+                    new THREE.Vector3(halfW + 0.3, 0, -r),
+                    new THREE.Vector3(halfW + 0.3, h, -r),
+                    `h = ${fmt(h)} cm`,
+                    'bg-emerald-600 text-white'
+                );
+                // Straal r op bovenste cirkel
+                addDimLine(
+                    new THREE.Vector3(0, h + r, -r + 0.05),
+                    new THREE.Vector3(r, h + r, -r + 0.05),
+                    `r = ${fmt(r)} cm`,
+                    'bg-blue-600 text-white'
+                );
+            }
+        }
+
+        function syncLabelDOM() {
+            const layer = document.getElementById('labels-layer');
+            layer.innerHTML = '';
+            activeLabels.forEach((lbl, idx) => {
+                const el = document.createElement('div');
+                el.id = `dim-lbl-${idx}`;
+                el.className = `dim-label px-2 py-0.5 rounded-md text-[11px] font-bold shadow-sm ${lbl.style}`;
+                el.textContent = lbl.text;
+                layer.appendChild(el);
+                lbl.el = el;
+            });
+        }
+
+        function updateLabelPositions() {
+            const container = document.getElementById('canvas-container');
+            if (!container || activeLabels.length === 0) return;
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+
+            activeLabels.forEach(lbl => {
+                if (!lbl.el) return;
+                const v = lbl.pos.clone().project(camera);
+                if (v.z > 1) {
+                    lbl.el.style.opacity = '0';
+                } else {
+                    const x = (v.x * 0.5 + 0.5) * w;
+                    const y = (-v.y * 0.5 + 0.5) * h;
+                    lbl.el.style.left = `${x}px`;
+                    lbl.el.style.top = `${y}px`;
+                    lbl.el.style.opacity = '1';
+                }
+            });
+        }
+
+        /**
+         * ANIMATIELUS
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (state.animating) {
+                if (state.mode === 'area') {
+                    state.unfold += 0.015 * state.animDir;
+                    if (state.unfold >= 1) {
+                        state.unfold = 1;
+                        stopAnimation();
+                    } else if (state.unfold <= 0) {
+                        state.unfold = 0;
+                        stopAnimation();
+                    }
+                    updateActionSlidersUI();
+                    rebuild3D();
+                    updateFormulaCard();
+                } else {
+                    state.fillLevel += 0.015 * state.animDir;
+                    if (state.fillLevel >= 1) {
+                        state.fillLevel = 1;
+                        stopAnimation();
+                    } else if (state.fillLevel <= 0) {
+                        state.fillLevel = 0;
+                        stopAnimation();
+                    }
+                    updateActionSlidersUI();
+                    rebuild3D();
+                    updateFormulaCard();
+                }
+            }
+
+            updateLabelPositions();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
